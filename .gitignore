@@ -1,0 +1,20 @@
+# Gradle e build
+.gradle/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Android Studio / IntelliJ
+*.iml
+.idea/
+local.properties
+
+# Chaves de assinatura (nunca subir para o GitHub)
+*.jks
+*.keystore
+
+# Sistema
+.DS_Store
+Thumbs.db
