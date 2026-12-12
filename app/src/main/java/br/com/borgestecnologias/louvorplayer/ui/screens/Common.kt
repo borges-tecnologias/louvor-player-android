@@ -49,7 +49,7 @@ fun EqualizerBars(playing: Boolean, color: androidx.compose.ui.graphics.Color = 
 @Composable
 fun Cover(url: String?, size: Dp, radius: Dp = 8.dp) {
     AsyncImage(
-        model = url, contentDescription = null, contentScale = ContentScale.Crop,
+        model = br.com.borgestecnologias.louvorplayer.data.OfflineStore.current?.localCover(url) ?: url, contentDescription = null, contentScale = ContentScale.Crop,
         modifier = Modifier.size(size).clip(RoundedCornerShape(radius)).background(Surface2),
     )
 }

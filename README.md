@@ -7,7 +7,7 @@ Usa a mesma API do site (`api.php`, token Bearer). Servidor padrão: `play.israe
 - Pacote: `br.com.borgestecnologias.louvorplayer`
 - Android 8.0 (API 26) ou mais novo
 
-## O que o app faz (versão 1.1.0)
+## O que o app faz (versão 1.1.1)
 
 - Escolha do servidor, login, **Novo usuário** (quando o cadastro público está aberto no servidor) e sair da conta.
 - Início (todas as músicas, Tocar/Aleatório), Buscar (sem acento), Biblioteca (Favoritas, Playlists, Categorias) e **Opções**.
@@ -27,6 +27,14 @@ Usa a mesma API do site (`api.php`, token Bearer). Servidor padrão: `play.israe
 - **Enviar músicas** do celular (Opções → Biblioteca), com título/artista vindos do nome "Artista - Título" e categoria.
 - Opções: igualar volume, pular silêncio, **tempo de oração** (pausa com volume descendo), equalizador do Android,
   alterar senha, trocar servidor e sair.
+
+### Novidades da 1.1.1 (offline completo)
+
+- Ao baixar uma música para o offline, o app guarda também a **letra** e a **capa**: Modo Culto, letra no player,
+  Compartilhar trecho, tela de bloqueio e notificação funcionam sem internet.
+- O conteúdo de todas as **playlists** fica guardado: abrem e tocam sem internet (Biblioteca e "Suas playlists" no Início).
+- **Baixar MP3** de uma música já baixada no app só copia o arquivo para Downloads/Louvor Player (na hora, sem internet).
+- Músicas baixadas em versões anteriores recebem a letra e a capa sozinhas na próxima vez que o app abrir com internet.
 
 ### Novidades da 1.1.0 (tudo o que faltava do site)
 

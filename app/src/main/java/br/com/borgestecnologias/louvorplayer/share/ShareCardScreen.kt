@@ -88,7 +88,8 @@ fun ShareCardScreen(vm: AppViewModel, track: Track, onClose: () -> Unit) {
             for ((i, l) in lines.withIndex()) { if (l.isBlank()) { if (picked.isNotEmpty()) break else continue }; if (picked.size < MAX_LINES) picked += i }
         } catch (e: Exception) { error = e.message ?: "Não foi possível carregar a letra." }
         track.cover_art?.let { url ->
-            val r = ctx.imageLoader.execute(ImageRequest.Builder(ctx).data(url).allowHardware(false).size(600).build())
+            val local = br.com.borgestecnologias.louvorplayer.data.OfflineStore.current?.localCover(url)
+            val r = ctx.imageLoader.execute(ImageRequest.Builder(ctx).data(local ?: url).allowHardware(false).size(600).build())
             cover = (r as? SuccessResult)?.drawable?.toBitmap()
             if (cover == null && o.bg == "cover") o = o.copy(bg = "art")
         }

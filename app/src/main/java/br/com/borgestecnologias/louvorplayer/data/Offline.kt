@@ -18,6 +18,12 @@ data class OfflineProgress(val done: Int, val total: Int, val current: String, v
  */
 class OfflineStore(context: Context, private val api: Api, private val scope: CoroutineScope) {
     private val dir = File(context.filesDir, "offline").apply { mkdirs() }
+    /** Capas e letras guardadas para funcionar sem internet (Modo Culto, cartão da letra, tela de bloqueio). */
+    private val coverDir = File(dir, "capas").apply { mkdirs() }
+    private val lyricsDir = File(dir, "letras").apply { mkdirs() }
+    private val coverNames: MutableSet<String> = java.util.Collections.synchronizedSet(coverDir.list().orEmpty().toMutableSet())
+
+    init { current = this }
     private val _saved = MutableStateFlow(scan())
     val saved: StateFlow<Set<Int>> = _saved
     private val _progress = MutableStateFlow<OfflineProgress?>(null)
@@ -34,6 +40,7 @@ class OfflineStore(context: Context, private val api: Api, private val scope: Co
             for (t in queue) {
                 _progress.value = OfflineProgress(done, total, t.titulo, failed)
                 val ok = runCatching { api.downloadTo(t.url_stream, fileFor(t.id)) }.isSuccess
+                if (ok) saveExtras(t)
                 synchronized(pending) { pending.remove(t.id) }
                 done++
                 if (ok) _saved.value = _saved.value + t.id else failed++
@@ -70,15 +77,56 @@ class OfflineStore(context: Context, private val api: Api, private val scope: Co
         return n
     }
 
+    /* --- Capas e letras ---------------------------------------------------------- */
+
+    private fun coverName(url: String): String =
+        java.security.MessageDigest.getInstance("SHA-1").digest(url.toByteArray()).joinToString("") { "%02x".format(it) } + ".img"
+
+    /** Capa guardada no aparelho para este endereço (ou null). */
+    fun localCover(url: String?): File? {
+        if (url.isNullOrBlank()) return null
+        val name = coverName(url)
+        return if (name in coverNames) File(coverDir, name) else null
+    }
+
+    fun lyrics(id: Int): String? = File(lyricsDir, "$id.txt").takeIf { it.exists() }?.readText()
+
+    fun putLyrics(id: Int, text: String) { runCatching { File(lyricsDir, "$id.txt").writeText(text) } }
+
+    /** Baixa capa e letra de uma música (sem avisar erro: são extras). */
+    private suspend fun saveExtras(t: Track) {
+        t.artwork?.let { url ->
+            if (localCover(url) == null) runCatching {
+                val name = coverName(url)
+                api.downloadTo(url, File(coverDir, name)); coverNames += name
+            }
+        }
+        if (t.tem_letra && lyrics(t.id) == null) runCatching { putLyrics(t.id, api.lyrics(t.id)) }
+    }
+
+    /** Músicas salvas antes desta versão: busca as capas e letras que faltam (quando há internet). */
+    fun fillMissing(tracks: List<Track>) {
+        val need = tracks.filter { isSaved(it.id) && (localCover(it.artwork) == null || (it.tem_letra && lyrics(it.id) == null)) }
+        if (need.isEmpty() || filling) return
+        filling = true
+        scope.launch(Dispatchers.IO) { try { need.forEach { saveExtras(it) } } finally { filling = false } }
+    }
+    @Volatile private var filling = false
+
     fun remove(id: Int) {
         fileFor(id).delete()
         _saved.value = _saved.value - id
     }
 
     fun removeAll() {
-        dir.listFiles()?.forEach { it.delete() }
+        dir.listFiles()?.forEach { if (it.isFile) it.delete() }
         _saved.value = emptySet()
     }
 
-    fun sizeBytes(): Long = dir.listFiles().orEmpty().sumOf { it.length() }
+    fun sizeBytes(): Long = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+
+    companion object {
+        /** Acesso para a interface (capas) e o player (tela de bloqueio). */
+        @Volatile var current: OfflineStore? = null
+    }
 }

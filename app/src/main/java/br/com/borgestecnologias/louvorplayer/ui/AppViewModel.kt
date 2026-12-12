@@ -146,6 +146,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val b = repo.refresh(); prayer.restore(b.prayer_timer?.remaining_seconds)
                 b.user.theme?.let { if (it != theme.value) { theme.value = it; prefs.theme = it } }
+                // Deixa pronto para usar sem internet: conteúdo das playlists, capas e letras das músicas baixadas.
+                launch { repo.cacheAllPlaylists(); offline.fillMissing(b.tracks) }
             } catch (e: ApiException) {
                 if (repo.library.value == null) error.value = e.message else message.value = "Sem conexão: mostrando a biblioteca salva."
             }
@@ -173,7 +175,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun playlistTracks(p: Playlist): List<Track> = repo.playlistTracks(p.key)
 
-    suspend fun lyrics(id: Int): String = api.lyrics(id)
+    /** Letra pelo servidor; sem internet, a cópia guardada no aparelho. */
+    suspend fun lyrics(id: Int): String = try {
+        api.lyrics(id).also { offline.putLyrics(id, it) }
+    } catch (e: ApiException) {
+        if (e.status in 1..499) throw e
+        offline.lyrics(id) ?: throw ApiException(0, "Sem internet, e a letra desta música ainda não foi guardada no aparelho.")
+    }
 
     /* --- Offline ---------------------------------------------------------- */
 
@@ -198,6 +206,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /* --- Baixar MP3 para a pasta Downloads --------------------------------- */
 
     fun downloadMp3(t: Track) {
+        offline.file(t.id)?.let { copyToDownloads(t, it); return }
         val url = t.url_download ?: t.url_stream
         val name = listOf(t.artista, t.titulo).filter { it.isNotBlank() }.joinToString(" - ")
             .replace(Regex("[\\\\/:*?\"<>|]"), "_").take(120) + ".mp3"
@@ -213,6 +222,37 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             message.value = "Baixando \"${t.titulo}\" para a pasta Downloads/Louvor Player."
         } catch (e: Exception) {
             message.value = "Não foi possível baixar: ${e.message}"
+        }
+    }
+
+    /** Música já baixada no app: só copia o arquivo para Downloads/Louvor Player (funciona sem internet). */
+    private fun copyToDownloads(t: Track, src: java.io.File) {
+        val name = listOf(t.artista, t.titulo).filter { it.isNotBlank() }.joinToString(" - ")
+            .replace(Regex("[\\\\/:*?\"<>|]"), "_").take(120) + ".mp3"
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val ctx = getApplication<Application>()
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    val values = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
+                        put(android.provider.MediaStore.Downloads.MIME_TYPE, "audio/mpeg")
+                        put(android.provider.MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Louvor Player")
+                        put(android.provider.MediaStore.Downloads.IS_PENDING, 1)
+                    }
+                    val cr = ctx.contentResolver
+                    val uri = cr.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw java.io.IOException("sem acesso à pasta")
+                    cr.openOutputStream(uri)!!.use { out -> src.inputStream().use { it.copyTo(out) } }
+                    values.clear(); values.put(android.provider.MediaStore.Downloads.IS_PENDING, 0)
+                    cr.update(uri, values, null, null)
+                } else {
+                    @Suppress("DEPRECATION")
+                    val dir = java.io.File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Louvor Player").apply { mkdirs() }
+                    src.copyTo(java.io.File(dir, name), overwrite = true)
+                }
+                message.value = "\"${t.titulo}\" salva em Downloads/Louvor Player."
+            } catch (e: Exception) {
+                message.value = "Não foi possível salvar: ${e.message}"
+            }
         }
     }
 

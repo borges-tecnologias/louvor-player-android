@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import java.io.File
 
 /**
@@ -14,6 +16,13 @@ import java.io.File
  */
 class Repository(context: Context, private val api: Api) {
     private val cacheFile = File(context.filesDir, "bootstrap.json")
+    /** Músicas de cada playlist (ids na ordem), para abrir as playlists sem internet. */
+    private val playlistsFile = File(context.filesDir, "playlists.json")
+    private val playlistCache: MutableMap<String, List<Int>> by lazy {
+        runCatching {
+            api.json.decodeFromString<Map<String, List<Int>>>(playlistsFile.readText()).toMutableMap()
+        }.getOrElse { mutableMapOf() }
+    }
     private val mutex = Mutex()
 
     private val _library = MutableStateFlow<Bootstrap?>(null)
@@ -55,6 +64,8 @@ class Repository(context: Context, private val api: Api) {
     fun clear() {
         _library.value = null
         cacheFile.delete()
+        playlistsFile.delete()
+        synchronized(playlistCache) { playlistCache.clear() }
     }
 
     fun favorites(): List<Track> = tracks.filter { it.favorita }.sortedWith(byTitle)
@@ -67,11 +78,26 @@ class Repository(context: Context, private val api: Api) {
         return tracks.filter { t -> words.all { t.searchKey.contains(it) } }.sortedWith(byTitle).take(limit)
     }
 
-    /** Músicas de uma playlist (pelo servidor, na ordem definida pelo usuário). */
+    /** Músicas de uma playlist (pelo servidor, na ordem definida pelo usuário). Sem internet, usa a última cópia. */
     suspend fun playlistTracks(key: String): List<Track> {
-        val fresh = api.tracks(mapOf("playlist_id" to key))
         val byId = tracks.associateBy { it.id }
+        val fresh = try {
+            api.tracks(mapOf("playlist_id" to key))
+        } catch (e: ApiException) {
+            if (e.status in 1..499) throw e
+            val ids = synchronized(playlistCache) { playlistCache[key] } ?: throw e
+            return ids.mapNotNull { byId[it] }
+        }
+        synchronized(playlistCache) {
+            playlistCache[key] = fresh.map { it.id }
+            runCatching { playlistsFile.writeText(api.json.encodeToString(playlistCache.toMap())) }
+        }
         return fresh.map { byId[it.id] ?: it }
+    }
+
+    /** Guarda o conteúdo de todas as playlists (roda depois de atualizar a biblioteca, com internet). */
+    suspend fun cacheAllPlaylists() {
+        for (p in _library.value?.playlists.orEmpty()) runCatching { playlistTracks(p.key) }
     }
 
     fun setFavorite(id: Int, fav: Boolean) {
